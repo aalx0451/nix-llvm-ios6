@@ -40,6 +40,7 @@ in
           llvmHost.llvmPkgs.clang
           llvmHost.llvmPkgs.llvm
           bintools.ios-bintools
+          pkgs.ldid
         ];
       }
       ''
@@ -68,6 +69,7 @@ in
           -B"${bintools.ios-bintools}/bin" \
           --ld-path="${bintools.ios-bintools.ld}" \
           -Wl,-syslibroot,"${sdk.sdkRoot}" \
+          -Wl,-segalign,0x4000 \
           -D_LIBCPP_DISABLE_AVAILABILITY \
           -nostdinc++ -isystem "${llvmHost.ios6-runtimes.includeDir}" \
           -nostdlib++ \
@@ -75,7 +77,10 @@ in
           -L"${llvmHost.ios6-compiler-rt.libDir}" -lclang_rt.ios \
           -std=c++20 main.cpp -o main
 
+        ldid -S main
         llvm-readobj --file-headers --needed-libs main | tee "$out"
+        llvm-objdump --macho --private-headers main | tee -a "$out"
         grep -q "libc++.1.dylib" "$out"
+        grep -q "LC_CODE_SIGNATURE" "$out"
       '';
 }

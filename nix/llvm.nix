@@ -49,6 +49,7 @@ let
   baseLd64Flags = [
     "--ld-path=${ios-bintools.ld}"
     "-Wl,-syslibroot,${ios6-sdk.sdkRoot}"
+    "-Wl,-segalign,0x4000"
   ];
 
   mkToolchainFile =
@@ -107,12 +108,71 @@ let
       cmake
       ninja
       python3
+      ldid
     ])
     ++ [
       llvmPkgs.clang
       llvmPkgs.llvm
       cctools-ios
     ];
+
+  signMachO = pkgs.writeText "sign-macho.py" ''
+    import os
+    import struct
+    import subprocess
+    import sys
+
+    MACHO_MAGICS = {
+        b"\xfe\xed\xfa\xce": ">",  # MH_MAGIC (32-bit BE)
+        b"\xce\xfa\xed\xfe": "<",  # MH_CIGAM (32-bit LE)
+        b"\xfe\xed\xfa\xcf": ">",  # MH_MAGIC_64 (64-bit BE)
+        b"\xcf\xfa\xed\xfe": "<",  # MH_CIGAM_64 (64-bit LE)
+    }
+    FAT_MAGICS = {b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
+    # Sign linked Mach-O images only (exclude MH_OBJECT = 1)
+    SIGNABLE_FILETYPES = {
+        2,   # MH_EXECUTE
+        6,   # MH_DYLIB
+        7,   # MH_DYLINKER
+        8,   # MH_BUNDLE
+        11,  # MH_KEXT_BUNDLE
+    }
+
+    def is_signable_macho(path):
+        try:
+            with open(path, "rb") as f:
+                header = f.read(16)
+        except OSError:
+            return False
+        if len(header) < 16:
+            return False
+        magic = header[:4]
+        if magic in MACHO_MAGICS:
+            endian = MACHO_MAGICS[magic]
+            filetype = struct.unpack(endian + "I", header[12:16])[0]
+            return filetype in SIGNABLE_FILETYPES
+        if magic in FAT_MAGICS:
+            # Verify nfat_arch is sane to avoid false positives (e.g., Java .class files)
+            nfat = struct.unpack(">I", header[4:8])[0]
+            return 1 <= nfat <= 16
+        return False
+
+    ldid_bin = sys.argv[1]
+    root = sys.argv[2]
+    signed = 0
+    for dirpath, _, filenames in os.walk(root):
+        for name in sorted(filenames):
+            path = os.path.join(dirpath, name)
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            if is_signable_macho(path):
+                print(f"ldid -S {path}")
+                subprocess.run([ldid_bin, "-S", path], check=True)
+                signed += 1
+    if signed == 0:
+        raise SystemExit(f"No signable Mach-O binaries found under {root}")
+    print(f"Signed {signed} Mach-O binaries under {root}")
+  '';
 
   mkCrossCmake =
     {
@@ -251,6 +311,7 @@ let
       llvm-install-name-tool -id "$installLibDir/libc++abi.1.dylib" "$libDir/libc++abi.1.0.dylib"
       llvm-install-name-tool -id "$installLibDir/libc++.1.dylib" "$libDir/libc++.1.0.dylib"
       llvm-install-name-tool -change @rpath/libc++abi.1.dylib "$installLibDir/libc++abi.1.dylib" "$libDir/libc++.1.0.dylib"
+      python3 ${signMachO} "${lib.getExe pkgs.ldid}" "$out"
     '';
     passthru = {
       includeDir = "${ios6-runtimes}${spec.installPrefix}/include/c++/v1";
@@ -313,6 +374,9 @@ let
       "-DLLVM_INCLUDE_EXAMPLES=OFF"
       "-DCLANG_INCLUDE_TESTS=OFF"
     ];
+    postInstall = ''
+      python3 ${signMachO} "${lib.getExe pkgs.ldid}" "$out"
+    '';
     meta = {
       description = "LLVM and Clang ${spec.llvmVersion} for iOS 6 (armv7)";
       platforms = lib.platforms.linux;
