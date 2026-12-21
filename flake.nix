@@ -65,13 +65,20 @@
     {
       packages = forAllSystems (
         {
+          pkgs,
           sdk,
           bintools,
           llvmHost,
-          ...
         }:
+        let
+          ios6-llvm-deb = pkgs.callPackage ./nix/deb.nix {
+            inherit spec;
+            llvmBundle = llvmHost.ios6-llvm-bundle;
+          };
+        in
         {
-          default = llvmHost.ios6-llvm-bundle;
+          default = ios6-llvm-deb;
+          inherit ios6-llvm-deb;
           llvm-bundle = llvmHost.ios6-llvm-bundle;
           ios6-sdk = sdk;
           inherit (bintools) cctools-ios ios-bintools;

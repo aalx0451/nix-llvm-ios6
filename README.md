@@ -6,10 +6,12 @@ Nix flake for cross-compiling LLVM 22.1.8 toolchain for iOS 6.
 
 To build everything, run `nix build`.
 
-The toolchain tree is placed under `./result/usr/share/llvm-22`.
+The Debian package is placed at `./result/llvm-22_22.1.8_iphoneos-arm.deb` and installs the toolchain under `/usr/share/llvm-22`. Package metadata for `DEBIAN/control` is configured in `nix/debian.nix`.
 
 Flake outputs:
 
+- `ios6-llvm-deb` (default) -- `.deb` package
+- `llvm-bundle` -- toolchain directory tree for tarballs
 - `ios6-llvm` -- cross-compiled LLVM, Clang, and `clang-tools-extra`
 - `ios6-runtimes` -- target `libc++` and `libc++abi`
 - `ios6-compiler-rt` -- target `compiler-rt` builtins
